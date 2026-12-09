@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文字数カウンター — 文字数・原稿用紙・読了時間を即集計</title>
+<style>
+  :root{--bg:#0f1117;--card:#1a1d27;--card2:#232734;--ink:#e8eaf0;--sub:#9aa3b8;--accent:#5b8cff;--accent2:#3ad29f;--line:#2c3142;--warn:#ffb454}
+  @media (prefers-color-scheme:light){:root{--bg:#f5f6fa;--card:#fff;--card2:#eef1f7;--ink:#1a1d27;--sub:#5a6378;--line:#e2e6ef}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;line-height:1.6}
+  header{max-width:820px;margin:0 auto;padding:28px 20px 6px}
+  h1{font-size:1.5rem;margin:0 0 4px}.lead{color:var(--sub);font-size:.92rem;margin:0}
+  main{max-width:820px;margin:0 auto;padding:12px 20px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:16px 0}
+  textarea{width:100%;min-height:200px;padding:12px;background:var(--card2);border:1px solid var(--line);border-radius:9px;color:var(--ink);font-size:1rem;font-family:inherit;resize:vertical}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:14px}
+  .stat{background:var(--card2);border-radius:10px;padding:12px;text-align:center}
+  .stat .n{font-size:1.5rem;font-weight:800;color:var(--accent2);font-variant-numeric:tabular-nums}
+  .stat .l{font-size:.78rem;color:var(--sub);margin-top:2px}
+  .limit{margin-top:12px;font-size:.88rem}
+  .limit .bar{height:8px;background:var(--line);border-radius:5px;overflow:hidden;margin-top:4px}
+  .limit .fill{height:100%;background:var(--accent)}
+  .over{color:var(--warn)}
+  .foot{color:var(--sub);font-size:.8rem;text-align:center;margin-top:20px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+  .btn-ghost{background:var(--card2);color:var(--ink);border:1px solid var(--line);cursor:pointer;border-radius:8px;padding:8px 12px;font-weight:600}
+  select{padding:8px 10px;background:var(--card2);border:1px solid var(--line);border-radius:8px;color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+  <h1>📝 文字数カウンター</h1>
+  <p class="lead">貼り付け・入力すると、文字数・原稿用紙枚数・読了時間などをリアルタイムで集計します。入力は端末内のみ・外部送信なし。</p>
+</header>
+<main>
+  <div class="card">
+    <textarea id="text" placeholder="ここに文章を入力または貼り付け"></textarea>
+    <div class="stats" id="stats"></div>
+    <div class="row">
+      <label style="color:var(--sub);font-size:.85rem">投稿先の上限:</label>
+      <select id="limit">
+        <option value="0">なし</option>
+        <option value="140">X/旧Twitter (140)</option>
+        <option value="280">X 英数(280)</option>
+        <option value="2200">Instagram (2200)</option>
+        <option value="500">Threads (500)</option>
+        <option value="10000">note見出し目安 (10000)</option>
+      </select>
+      <button class="btn-ghost" id="clear">クリア</button>
+    </div>
+    <div class="limit" id="limitBox" style="display:none"></div>
+  </div>
+  <p class="foot">完全オフライン。入力内容は外部に送信されません。</p>
+</main>
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id);};
+
+  function count(t){
+    var all = Array.from(t).length;              // コードポイント単位（絵文字対応）
+    var noSpace = Array.from(t.replace(/\s/g,"")).length;
+    var lines = t.length===0 ? 0 : t.split(/\r\n|\r|\n/).length;
+    var paragraphs = t.trim()===""? 0 : t.trim().split(/\n\s*\n/).length;
+    var words = t.trim()===""? 0 : t.trim().split(/\s+/).length; // 英単語目安
+    var genko = Math.ceil(all / 400);            // 400字詰め原稿用紙
+    var readSec = Math.ceil(all / (500/60));     // 約500字/分 → 秒
+    return {all:all, noSpace:noSpace, lines:lines, paragraphs:paragraphs, words:words, genko:genko, readSec:readSec};
+  }
+  function fmtTime(sec){
+    if(sec<60) return sec+"秒";
+    var m=Math.floor(sec/60), s=sec%60;
+    return m+"分"+(s>0?s+"秒":"");
+  }
+
+  function render(){
+    var t=$("text").value;
+    var c=count(t);
+    $("stats").innerHTML=
+      stat(c.all,"文字数")
+      +stat(c.noSpace,"空白除く")
+      +stat(c.lines,"行数")
+      +stat(c.paragraphs,"段落")
+      +stat(c.genko,"原稿用紙(400字)")
+      +stat(fmtTime(c.readSec),"読了時間");
+
+    var lim=parseInt($("limit").value,10);
+    var lb=$("limitBox");
+    if(lim>0){
+      lb.style.display="block";
+      var pct=Math.min(100, c.all/lim*100);
+      var over=c.all>lim;
+      lb.innerHTML='<div class="'+(over?'over':'')+'">'+c.all+' / '+lim+' 文字'
+        +(over?'（'+(c.all-lim)+'文字オーバー）':'（残り'+(lim-c.all)+'）')+'</div>'
+        +'<div class="bar"><div class="fill" style="width:'+pct+'%;background:'+(over?'var(--warn)':'var(--accent)')+'"></div></div>';
+    } else { lb.style.display="none"; }
+  }
+  function stat(n,l){ return '<div class="stat"><div class="n">'+n+'</div><div class="l">'+l+'</div></div>'; }
+
+  $("text").addEventListener("input",render);
+  $("limit").addEventListener("change",render);
+  $("clear").addEventListener("click",function(){ $("text").value=""; render(); $("text").focus(); });
+  render();
+})();
+</script>
+</body>
+</html>
